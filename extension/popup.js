@@ -578,52 +578,224 @@ $('scanExamFields')?.addEventListener('click', async () => {
 });
 
 
-// Импорт шаблонов, экспортированных из Windows-программы.
-// Храним только локально в Chrome; данные карты на сервер не отправляются.
+// Каталог шаблонов, импортированных из Windows-программы.
+// Медицинское заполнение выше этого блока не изменяется.
 const openTemplateImport = $('openTemplateImport');
 const templateSelect = $('templateSelect');
-const templateOptions = $('templateOptions');
 const templateCount = $('templateCount');
+const templateList = $('templateList');
+const templateBrowser = $('templateBrowser');
+const selectedTemplateSummary = $('selectedTemplateSummary');
+const changeTemplateButton = $('changeTemplate');
 let importedTemplates = [];
+let importedCategories = [];
 let selectedTemplate = null;
+let activeCatalogView = 'categories';
+let openedCategory = '';
+let favoriteTemplateIds = new Set();
+let recentTemplateIds = [];
 
-const normalizeTemplateText = value => String(value || '').trim().toLocaleLowerCase('ru-RU').replace(/ё/g, 'е');
+const normalizeTemplateText = value => String(value || '')
+  .trim()
+  .toLocaleLowerCase('ru-RU')
+  .replace(/ё/g, 'е')
+  .replace(/\s+/g, ' ');
 const templateLabel = template => (template.category ? template.category + ' · ' : '') + template.diagnosis;
-
-function renderTemplateOptions() {
-  const query = normalizeTemplateText(templateSelect?.value);
-  const matches = importedTemplates.filter(template =>
-    normalizeTemplateText(template.diagnosis).includes(query)
-  );
-  templateOptions.replaceChildren();
-  const list = $('templateList');
-  if (list) list.replaceChildren();
-  matches.forEach(template => {
-    const option = document.createElement('option');
-    option.value = template.diagnosis;
-    option.label = template.category ? template.category + ' · ' + template.diagnosis : template.diagnosis;
-    templateOptions.append(option);
-    if (list) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'template-option';
-      button.textContent = templateLabel(template);
-      button.addEventListener('click', () => { templateSelect.value = templateLabel(template); applySelectedTemplate(template); });
-      list.append(button);
+const templateKey = template => String(template.id || (template.category + '|' + template.diagnosis + '|' + template.diagnosisCode));
+const uniqueCategoryNames = values => {
+  const result = [];
+  const seen = new Set();
+  values.forEach(value => {
+    const name = String(value || '').trim();
+    const key = normalizeTemplateText(name);
+    if (name && !seen.has(key)) {
+      seen.add(key);
+      result.push(name);
     }
   });
-  if (templateCount) templateCount.textContent = query
-    ? 'Найдено: ' + matches.length + ' из ' + importedTemplates.length
-    : 'Загруженные шаблоны: ' + importedTemplates.length;
+  return result;
+};
+
+function setCatalogCount(text) {
+  if (templateCount) templateCount.textContent = text;
+}
+
+function showCatalogMessage(message) {
+  const note = document.createElement('p');
+  note.className = 'catalog-empty';
+  note.textContent = message;
+  templateList.append(note);
+}
+
+function makeTemplateEntry(template) {
+  const row = document.createElement('div');
+  row.className = 'template-entry';
+
+  const pick = document.createElement('button');
+  pick.type = 'button';
+  pick.className = 'template-pick';
+  const title = document.createElement('strong');
+  title.textContent = template.diagnosis;
+  const meta = document.createElement('small');
+  meta.textContent = [template.category, template.diagnosisCode].filter(Boolean).join(' · ');
+  pick.append(title);
+  if (meta.textContent) pick.append(meta);
+  pick.addEventListener('click', () => {
+    applySelectedTemplate(template);
+    addRecentTemplate(template);
+  });
+
+  const favorite = document.createElement('button');
+  favorite.type = 'button';
+  favorite.className = 'favorite-toggle' + (favoriteTemplateIds.has(templateKey(template)) ? ' is-favorite' : '');
+  favorite.textContent = favoriteTemplateIds.has(templateKey(template)) ? '★' : '☆';
+  favorite.title = favoriteTemplateIds.has(templateKey(template)) ? 'Убрать из избранного' : 'Добавить в избранное';
+  favorite.setAttribute('aria-label', favorite.title);
+  favorite.setAttribute('aria-pressed', String(favoriteTemplateIds.has(templateKey(template))));
+  favorite.addEventListener('click', event => {
+    event.stopPropagation();
+    toggleFavorite(template);
+  });
+
+  row.append(pick, favorite);
+  return row;
+}
+
+function renderTemplateOptions() {
+  if (!templateList) return;
+  templateList.replaceChildren();
+
+  const query = normalizeTemplateText(templateSelect?.value);
+  const categories = uniqueCategoryNames([
+    ...importedCategories,
+    ...importedTemplates.map(template => template.category)
+  ]);
+
+  if (!importedTemplates.length) {
+    setCatalogCount('Загруженные шаблоны: 0');
+    showCatalogMessage('Сначала импортируй JSON-файл из Windows-редактора.');
+    return;
+  }
+
+  if (query) {
+    const matches = importedTemplates.filter(template => {
+      const searchable = [
+        template.diagnosis,
+        template.diagnosisCode,
+        template.category
+      ].join(' ');
+      return normalizeTemplateText(searchable).includes(query);
+    });
+    setCatalogCount('Найдено: ' + matches.length + ' из ' + importedTemplates.length);
+    if (!matches.length) {
+      showCatalogMessage('По запросу ничего не найдено. Проверь название или код МКБ-10.');
+      return;
+    }
+    matches.forEach(template => templateList.append(makeTemplateEntry(template)));
+    return;
+  }
+
+  if (activeCatalogView === 'favorites') {
+    const matches = importedTemplates.filter(template => favoriteTemplateIds.has(templateKey(template)));
+    setCatalogCount('Избранное: ' + matches.length);
+    if (!matches.length) {
+      showCatalogMessage('Избранных шаблонов пока нет. Добавляй их звёздочкой рядом с диагнозом.');
+      return;
+    }
+    matches.forEach(template => templateList.append(makeTemplateEntry(template)));
+    return;
+  }
+
+  if (activeCatalogView === 'recent') {
+    const byId = new Map(importedTemplates.map(template => [templateKey(template), template]));
+    const matches = recentTemplateIds.map(id => byId.get(id)).filter(Boolean);
+    setCatalogCount('Недавние: ' + matches.length + ' из 10');
+    if (!matches.length) {
+      showCatalogMessage('Здесь появятся последние выбранные шаблоны.');
+      return;
+    }
+    matches.forEach(template => templateList.append(makeTemplateEntry(template)));
+    return;
+  }
+
+  setCatalogCount('Категорий: ' + categories.length + ' · Шаблонов: ' + importedTemplates.length);
+  if (!categories.length) {
+    showCatalogMessage('В импортированном файле пока нет категорий.');
+    return;
+  }
+
+  categories.forEach(category => {
+    const templates = importedTemplates.filter(template => normalizeTemplateText(template.category) === normalizeTemplateText(category));
+    const group = document.createElement('section');
+    group.className = 'category-card' + (openedCategory === category ? ' is-open' : '');
+
+    const heading = document.createElement('button');
+    heading.type = 'button';
+    heading.className = 'category-heading';
+    const name = document.createElement('strong');
+    name.textContent = category;
+    const count = document.createElement('small');
+    count.textContent = String(templates.length);
+    const chevron = document.createElement('span');
+    chevron.className = 'category-chevron';
+    chevron.textContent = openedCategory === category ? '▾' : '›';
+    heading.append(chevron, name, count);
+    heading.addEventListener('click', () => {
+      openedCategory = openedCategory === category ? '' : category;
+      renderTemplateOptions();
+    });
+    group.append(heading);
+
+    if (openedCategory === category) {
+      const items = document.createElement('div');
+      items.className = 'category-items';
+      if (!templates.length) {
+        const empty = document.createElement('small');
+        empty.className = 'category-empty';
+        empty.textContent = 'В категории пока нет шаблонов.';
+        items.append(empty);
+      } else {
+        templates.forEach(template => items.append(makeTemplateEntry(template)));
+      }
+      group.append(items);
+    }
+    templateList.append(group);
+  });
+}
+
+async function persistCatalogPreferences() {
+  try {
+    await chrome.storage.local.set({
+      smpFavoriteTemplateIds: Array.from(favoriteTemplateIds),
+      smpRecentTemplateIds: recentTemplateIds
+    });
+  } catch (error) {
+    status.textContent = 'Не удалось сохранить избранное или историю: ' + (error?.message || error);
+  }
+}
+
+function toggleFavorite(template) {
+  const id = templateKey(template);
+  if (favoriteTemplateIds.has(id)) favoriteTemplateIds.delete(id);
+  else favoriteTemplateIds.add(id);
+  persistCatalogPreferences();
+  renderTemplateOptions();
+}
+
+function addRecentTemplate(template) {
+  const id = templateKey(template);
+  recentTemplateIds = [id, ...recentTemplateIds.filter(item => item !== id)].slice(0, 10);
+  persistCatalogPreferences();
+  renderTemplateOptions();
 }
 
 function applySelectedTemplate(template) {
   selectedTemplate = template;
   $('diagnosisCode').value = template.diagnosisCode || '';
-  $('complaints').value = template.complaints;
-  $('anamnez').value = template.anamnesis;
-  $('fillComplaints').checked = Boolean(template.complaints.trim());
-  $('fillAnamnez').checked = Boolean(template.anamnesis.trim());
+  $('complaints').value = template.complaints || '';
+  $('anamnez').value = template.anamnesis || '';
+  $('fillComplaints').checked = Boolean((template.complaints || '').trim());
+  $('fillAnamnez').checked = Boolean((template.anamnesis || '').trim());
 
   const fieldReport = [];
   let appliedFieldCount = 0;
@@ -645,7 +817,6 @@ function applySelectedTemplate(template) {
       else fieldReport.push(id + ': вариант «' + value + '» отсутствует в списке расширения.');
     } else if (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT') {
       if (typeof value === 'string' && value.trim()) {
-        // Нормализуем десятичную запятую для числовых полей браузера.
         const normalizedValue = element instanceof HTMLInputElement && element.type === 'number'
           ? value.trim().replace(',', '.')
           : value;
@@ -658,34 +829,56 @@ function applySelectedTemplate(template) {
 
   if (extensionFields.reason) $('fillReason').checked = extensionFields.reason !== 'unchanged';
   $('fillEpidemic').checked = Boolean($('epidemic').value.trim());
+
+  if (selectedTemplateSummary) {
+    $('selectedTemplateName').textContent = template.diagnosis;
+    $('selectedTemplateMeta').textContent = [template.category, template.diagnosisCode].filter(Boolean).join(' · ');
+    selectedTemplateSummary.hidden = false;
+  }
+  if (templateBrowser) templateBrowser.hidden = true;
+
   status.textContent = 'Шаблон «' + template.diagnosis + '» выбран и автоматически подставлен в поля расширения. Обработано полей: ' + appliedFieldCount + '. Проверь значения, затем нажми «Заполнить выбранные поля».' +
     (fieldReport.length ? '\\n\\nЗамечания:\\n' + fieldReport.join('\\n') : '');
 }
 
-templateSelect?.addEventListener('input', () => {
-  selectedTemplate = null;
+templateSelect?.addEventListener('input', renderTemplateOptions);
+
+document.querySelectorAll('[data-catalog-view]').forEach(button => {
+  button.addEventListener('click', () => {
+    activeCatalogView = button.dataset.catalogView;
+    document.querySelectorAll('[data-catalog-view]').forEach(item => item.classList.toggle('active', item === button));
+    renderTemplateOptions();
+  });
+});
+
+changeTemplateButton?.addEventListener('click', () => {
+  if (selectedTemplateSummary) selectedTemplateSummary.hidden = true;
+  if (templateBrowser) templateBrowser.hidden = false;
   renderTemplateOptions();
-  const typed = normalizeTemplateText(templateSelect.value);
-  if (!typed) return;
-  const exactMatches = importedTemplates.filter(template =>
-    normalizeTemplateText(templateLabel(template)) === typed ||
-    normalizeTemplateText(template.diagnosis) === typed
-  );
-  if (exactMatches.length === 1) applySelectedTemplate(exactMatches[0]);
+  templateSelect?.focus();
 });
 
 async function restoreImportedTemplates() {
   try {
-    const stored = await chrome.storage.local.get('smpImportedTemplates');
+    const stored = await chrome.storage.local.get([
+      'smpImportedTemplates',
+      'smpImportedCategories',
+      'smpFavoriteTemplateIds',
+      'smpRecentTemplateIds'
+    ]);
     importedTemplates = Array.isArray(stored.smpImportedTemplates) ? stored.smpImportedTemplates : [];
+    importedCategories = Array.isArray(stored.smpImportedCategories) ? stored.smpImportedCategories : [];
+    importedCategories = uniqueCategoryNames([
+      ...importedCategories,
+      ...importedTemplates.map(template => template.category)
+    ]);
+    favoriteTemplateIds = new Set(Array.isArray(stored.smpFavoriteTemplateIds) ? stored.smpFavoriteTemplateIds : []);
+    recentTemplateIds = Array.isArray(stored.smpRecentTemplateIds) ? stored.smpRecentTemplateIds.slice(0, 10) : [];
     renderTemplateOptions();
   } catch (error) {
     status.textContent = 'Не удалось прочитать локальные шаблоны: ' + (error?.message || error);
   }
 }
 
-
-
 restoreImportedTemplates();
-
 openTemplateImport?.addEventListener('click', () => chrome.tabs.create({url: chrome.runtime.getURL('import.html')}));
