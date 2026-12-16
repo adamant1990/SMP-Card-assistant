@@ -6,10 +6,20 @@
 <p class="hint">Тестовый прототип для ProMed. Не сохраняет карту и не отправляет данные автоматически.</p>
 <hr><h2>Шаблоны из Windows-программы</h2>
 <button id="openTemplateImport" type="button" class="secondary">Импортировать smp-templates.json</button>
-<label for="templateSelect">Найти и выбрать диагноз</label>
-<input id="templateSelect" type="search" list="templateOptions" placeholder="Начни вводить диагноз…" autocomplete="off">
-<datalist id="templateOptions"></datalist>
-<div id="templateList" class="template-list" aria-label="Список загруженных диагнозов"></div>
+<div id="selectedTemplateSummary" class="selected-template" hidden>
+  <div><strong id="selectedTemplateName"></strong><small id="selectedTemplateMeta"></small></div>
+  <button id="changeTemplate" type="button" class="secondary">Сменить шаблон</button>
+</div>
+<section id="templateBrowser" class="template-browser" aria-label="Каталог шаблонов">
+  <label for="templateSelect">Поиск по диагнозу, категории или коду МКБ-10</label>
+  <input id="templateSelect" type="search" placeholder="Например, гипертонический криз или I10…" autocomplete="off">
+  <nav class="catalog-tabs" aria-label="Разделы каталога">
+    <button type="button" class="active" data-catalog-view="categories">Категории</button>
+    <button type="button" data-catalog-view="favorites">Избранное</button>
+    <button type="button" data-catalog-view="recent">Недавние</button>
+  </nav>
+  <div id="templateList" class="template-list" aria-label="Список категорий и диагнозов" aria-live="polite"></div>
+</section>
 <label for="diagnosisCode">Код диагноза МКБ-10</label>
 <input id="diagnosisCode" type="text" inputmode="text" placeholder="Например, I67.2" autocomplete="off" spellcheck="false">
 <small>Для проверки можно ввести код вручную. Если поле заполнено, при заполнении расширение попробует выбрать точное совпадение в ProMed.</small>
