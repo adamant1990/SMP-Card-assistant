@@ -580,7 +580,7 @@ $('scanExamFields')?.addEventListener('click', async () => {
 
 // Импорт шаблонов, экспортированных из Windows-программы.
 // Храним только локально в Chrome; данные карты на сервер не отправляются.
-const templateFile = $('templateFile');
+const openTemplateImport = $('openTemplateImport');
 const templateSelect = $('templateSelect');
 const templateOptions = $('templateOptions');
 const templateCount = $('templateCount');
@@ -596,11 +596,21 @@ function renderTemplateOptions() {
     normalizeTemplateText(template.diagnosis).includes(query)
   );
   templateOptions.replaceChildren();
+  const list = $('templateList');
+  if (list) list.replaceChildren();
   matches.forEach(template => {
     const option = document.createElement('option');
     option.value = template.diagnosis;
     option.label = template.category ? template.category + ' · ' + template.diagnosis : template.diagnosis;
     templateOptions.append(option);
+    if (list) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'template-option';
+      button.textContent = templateLabel(template);
+      button.addEventListener('click', () => { templateSelect.value = templateLabel(template); applySelectedTemplate(template); });
+      list.append(button);
+    }
   });
   if (templateCount) templateCount.textContent = query
     ? 'Найдено: ' + matches.length + ' из ' + importedTemplates.length
@@ -674,44 +684,8 @@ async function restoreImportedTemplates() {
   }
 }
 
-templateFile.addEventListener('change', async () => {
-  const file = templateFile.files?.[0];
-  if (!file) return;
-  try {
-    const data = JSON.parse(await file.text());
-    const incoming = Array.isArray(data) ? data : data.templates;
-    if (!Array.isArray(incoming) || !incoming.every(t =>
-      t && typeof t.category === 'string' && typeof t.diagnosis === 'string'
-      && (t.diagnosisCode === undefined || typeof t.diagnosisCode === 'string')
-      && ['complaints', 'anamnesis', 'examination', 'treatment'].every(k => t[k] === undefined || typeof t[k] === 'string')
-    )) {
-      throw new Error('Файл не похож на JSON-шаблоны SMP Card Assistant.');
-    }
-    importedTemplates = incoming.map((t, i) => ({
-      id: typeof t.id === 'string' ? t.id : 'imported-' + i,
-      category: t.category,
-      diagnosis: t.diagnosis,
-      diagnosisCode: typeof t.diagnosisCode === 'string' ? t.diagnosisCode.trim().toUpperCase() : '',
-      complaints: t.complaints || '',
-      anamnesis: t.anamnesis || '',
-      examination: t.examination || '',
-      treatment: t.treatment || '',
-      extensionFields: t.extensionFields && typeof t.extensionFields === 'object' && !Array.isArray(t.extensionFields)
-        ? Object.fromEntries(Object.entries(t.extensionFields).filter(([, value]) =>
-            typeof value === 'string' || typeof value === 'boolean' ||
-            (Array.isArray(value) && value.every(item => typeof item === 'string'))
-          ))
-        : {}
-    }));
-    await chrome.storage.local.set({smpImportedTemplates: importedTemplates});
-    templateSelect.value = '';
-    renderTemplateOptions();
-    status.textContent = 'Загружено шаблонов: ' + importedTemplates.length + '. Список сохранён локально в Chrome.';
-  } catch (error) {
-    status.textContent = 'Ошибка импорта шаблонов: ' + (error?.message || error);
-  } finally {
-    templateFile.value = '';
-  }
-});
+
 
 restoreImportedTemplates();
+
+openTemplateImport?.addEventListener('click', () => chrome.tabs.create({url: chrome.runtime.getURL('import.html')}));
