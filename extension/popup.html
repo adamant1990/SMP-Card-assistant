@@ -5,11 +5,11 @@
 <h1>SMP Card Assistant</h1>
 <p class="hint">Тестовый прототип для ProMed. Не сохраняет карту и не отправляет данные автоматически.</p>
 <hr><h2>Шаблоны из Windows-программы</h2>
-<label for="templateFile">Импортировать файл smp-templates.json</label>
-<input id="templateFile" type="file" accept="application/json,.json">
+<button id="openTemplateImport" type="button" class="secondary">Импортировать smp-templates.json</button>
 <label for="templateSelect">Найти и выбрать диагноз</label>
 <input id="templateSelect" type="search" list="templateOptions" placeholder="Начни вводить диагноз…" autocomplete="off">
 <datalist id="templateOptions"></datalist>
+<div id="templateList" class="template-list" aria-label="Список загруженных диагнозов"></div>
 <label for="diagnosisCode">Код диагноза МКБ-10</label>
 <input id="diagnosisCode" type="text" inputmode="text" placeholder="Например, I67.2" autocomplete="off" spellcheck="false">
 <small>Для проверки можно ввести код вручную. Если поле заполнено, при заполнении расширение попробует выбрать точное совпадение в ProMed.</small>
