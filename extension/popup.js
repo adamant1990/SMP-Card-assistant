@@ -854,6 +854,7 @@ document.querySelectorAll('[data-catalog-view]').forEach(button => {
 changeTemplateButton?.addEventListener('click', () => {
   if (selectedTemplateSummary) selectedTemplateSummary.hidden = true;
   if (templateBrowser) templateBrowser.hidden = false;
+  if (templateSelect) templateSelect.value = '';
   renderTemplateOptions();
   templateSelect?.focus();
 });
